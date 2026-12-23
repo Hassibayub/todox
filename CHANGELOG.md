@@ -6,6 +6,7 @@ The distribution is named `todox-tui` (the PyPI name `todox` belongs to an unrel
 
 ## Unreleased
 
+- Fix: TickTick sync no longer stops when a list has 200 or more tasks completed in one year.
 - Redesigned the interface around the terminal's own colors and any screen size. Projects show one line each with todo / doing / review / done columns, and a progress meter on wide terminals. Open tasks are grouped under a heading per project with each task's section on the right. Status marks are colored (yellow in progress, cyan in review, green done) using only named ANSI colors, so the terminal theme decides how they look.
 - New and edited tasks are typed in place, in the row where they will be saved, with line-editing keys; the footer names the destination file.
 - The header shows a breadcrumb, view state (`done hidden`, `dates`, `/search`) and sync status. Footer hints drop lowest priority first and keep `? keys`; messages sit beside the hints and clear on the next key.

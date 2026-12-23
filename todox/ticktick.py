@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlsplit
@@ -182,21 +182,24 @@ class TickTick:
 
     def completed_tasks(self, project_id: str) -> list[dict[str, Any]]:
         """Completed tasks leave the project-data endpoint, so ask for them explicitly."""
-        today = date.today()
-        window = {"projectIds": [project_id], "startDate": "2000-01-01T00:00:00+0000",
-                  "endDate": f"{today + timedelta(days=1)}T00:00:00+0000"}
-        tasks = [t for t in (self._call("POST", "/open/v1/task/completed", window) or []) if isinstance(t, dict) and t.get("id")]
-        if len(tasks) < 200:
-            return tasks
-        # The endpoint caps a single window at 200 tasks; walk it year by year instead.
-        found = {str(t["id"]): t for t in tasks}
-        for year in range(2000, today.year + 2):
-            chunk = self._call("POST", "/open/v1/task/completed", {
-                "projectIds": [project_id], "startDate": f"{year}-01-01T00:00:00+0000",
-                "endDate": f"{year}-12-31T23:59:59+0000"}) or []
-            if len(chunk) >= 200:
-                raise TickTickError("Completed-task discovery reached the yearly result limit; sync stopped to avoid incomplete data.")
-            for task in chunk:
+        found: dict[str, dict[str, Any]] = {}
+        tomorrow = datetime.combine(date.today() + timedelta(days=1), time())
+        windows = [(datetime(2000, 1, 1), tomorrow)]
+        while windows:
+            start, end = windows.pop()
+            tasks = self._call("POST", "/open/v1/task/completed", {
+                "projectIds": [project_id], "startDate": f"{start.isoformat()}+0000",
+                "endDate": f"{end.isoformat()}+0000"}) or []
+            if len(tasks) >= 200:
+                # The endpoint caps a window at 200 tasks, so a full one may be
+                # truncated: halve it. Halves share a boundary; ids deduplicate.
+                half = timedelta(seconds=(end - start) // timedelta(seconds=2))
+                if not half:
+                    raise TickTickError("Too many tasks were completed at the same moment for TickTick to list; "
+                                        "sync stopped to avoid incomplete data.")
+                windows += [(start, start + half), (start + half, end)]
+                continue
+            for task in tasks:
                 if isinstance(task, dict) and task.get("id"):
                     found[str(task["id"])] = task
         return list(found.values())

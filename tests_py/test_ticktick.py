@@ -91,3 +91,23 @@ def test_tagged_tasks_discovers_in_parallel():
     assert len(tasks) == 3
     assert set(requested_tags) == {"alpha", "beta", "gamma"}
 
+
+def completed_client(times):
+    """A completed endpoint that truncates every window at 200, like TickTick."""
+    def transport(method, url, headers, body):
+        window = json.loads(body)
+        hits = [{"id": str(i), "completedTime": t} for i, t in enumerate(times)
+                if window["startDate"] <= t <= window["endDate"]]
+        return 200, json.dumps(hits[:200]).encode()
+    return TickTick("t", transport=transport)
+
+
+def test_completed_tasks_splits_windows_past_the_result_cap():
+    times = [f"2026-{1 + i % 9:02d}-{1 + i % 28:02d}T{i % 24:02d}:00:00+0000" for i in range(650)]
+    found = completed_client(times).completed_tasks("list1")
+    assert {t["id"] for t in found} == {str(i) for i in range(650)}
+
+
+def test_completed_tasks_fails_closed_when_a_window_cannot_be_split():
+    with pytest.raises(TickTickError, match="incomplete data"):
+        completed_client(["2026-03-01T09:00:00+0000"] * 200).completed_tasks("list1")
